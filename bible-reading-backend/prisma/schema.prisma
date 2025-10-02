@@ -1,0 +1,308 @@
+// Prisma Schema for Bible Reading App (수정됨)
+// Database: PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 사용자
+model User {
+  id        Int      @id @default(autoincrement())
+  nickname  String   @unique
+  church    String
+  groupName String?
+  pinHash   String
+  profileImage String?
+  
+  // 통계 캐싱
+  totalDaysCompleted Int @default(0)
+  currentStreak      Int @default(0)
+  maxStreak          Int @default(0)
+  totalXp            Int @default(0)
+  level              Int @default(1)
+  
+  // 설정
+  defaultBibleVersion String @default("NIV")
+  fontSize            String @default("medium")
+  theme               String @default("light")
+  notificationEnabled Boolean @default(true)
+  notificationTime    String @default("09:00")
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  lastLogin DateTime?
+  
+  // Relations
+  progress      UserProgress[]
+  highlights    Highlight[]
+  reflections   Reflection[]
+  qts           QT[]
+  experience    Experience[]
+  badges        Badge[]
+  
+  // Social
+  following     Follow[] @relation("UserFollowing")
+  followers     Follow[] @relation("UserFollowers")
+  groupMembers  GroupMember[]
+  createdGroups Group[]
+  
+  // Interactions
+  comments      Comment[]
+  likes         Like[]
+  notifications Notification[]
+  
+  @@index([nickname])
+  @@index([church])
+  @@map("users")
+}
+
+// 성경 본문
+model BibleContent {
+  id                 Int      @id @default(autoincrement())
+  dayNumber          Int
+  version            String
+  scriptureReference String
+  bookName           String
+  chapter            Int
+  verseStart         Int?
+  verseEnd           Int?
+  textContent        String   @db.Text
+  youtubeUrl         String?  @db.Text  // 이 줄 추가
+  createdAt          DateTime @default(now())
+  
+  @@unique([dayNumber, version])
+  @@index([dayNumber, version])
+  @@map("bible_content")
+}
+
+// 사용자 진행상황
+model UserProgress {
+  id              Int       @id @default(autoincrement())
+  userId          Int
+  dayNumber       Int
+  isCompleted     Boolean   @default(false)
+  completedAt     DateTime?
+  readingDuration Int?
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, dayNumber])
+  @@index([userId, isCompleted])
+  @@index([completedAt])
+  @@map("user_progress")
+}
+
+// 하이라이트
+model Highlight {
+  id              Int      @id @default(autoincrement())
+  userId          Int
+  dayNumber       Int
+  highlightedText String   @db.Text
+  color           String
+  positionStart   Int
+  positionEnd     Int
+  createdAt       DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, dayNumber])
+  @@map("highlights")
+}
+
+// 묵상록
+model Reflection {
+  id            Int      @id @default(autoincrement())
+  userId        Int
+  dayNumber     Int
+  favoriteVerse String   @db.Text
+  content       String   @db.Text
+  visibility    String   @default("private")
+  likesCount    Int      @default(0)
+  commentsCount Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, dayNumber])
+  @@index([visibility])
+  @@index([createdAt(sort: Desc)])
+  @@map("reflections")
+}
+
+// 큐티 (QT)
+model QT {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  dayNumber Int
+  
+  // PRESS
+  prayStart     String?  @db.Text
+  readCompleted Boolean  @default(false)
+  
+  // SPECK
+  sinToConfess     String? @db.Text
+  promiseToClaim   String? @db.Text
+  exampleToFollow  String? @db.Text
+  commandToObey    String? @db.Text
+  knowledgeOfGod   String? @db.Text
+  
+  // SAY BACK TO GOD
+  sayBackDecision String  @db.Text
+  prayEnd         String? @db.Text
+  
+  // SHARE
+  visibility String @default("private")
+  
+  likesCount    Int @default(0)
+  commentsCount Int @default(0)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, dayNumber])
+  @@index([userId, dayNumber])
+  @@map("qts")
+}
+
+// 팔로우
+model Follow {
+  id          Int      @id @default(autoincrement())
+  followerId  Int
+  followingId Int
+  createdAt   DateTime @default(now())
+  
+  follower  User @relation("UserFollowing", fields: [followerId], references: [id], onDelete: Cascade)
+  following User @relation("UserFollowers", fields: [followingId], references: [id], onDelete: Cascade)
+  
+  @@unique([followerId, followingId])
+  @@index([followerId])
+  @@index([followingId])
+  @@map("follows")
+}
+
+// 그룹
+model Group {
+  id          Int      @id @default(autoincrement())
+  groupName   String
+  church      String?
+  description String?  @db.Text
+  groupImage  String?
+  createdBy   Int
+  maxMembers  Int      @default(50)
+  isPublic    Boolean  @default(false)
+  inviteCode  String   @unique
+  createdAt   DateTime @default(now())
+  
+  creator User          @relation(fields: [createdBy], references: [id])
+  members GroupMember[]
+  
+  @@index([church])
+  @@index([inviteCode])
+  @@map("groups")
+}
+
+// 그룹 멤버
+model GroupMember {
+  id       Int      @id @default(autoincrement())
+  groupId  Int
+  userId   Int
+  role     String   @default("member")
+  joinedAt DateTime @default(now())
+  
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([groupId, userId])
+  @@index([groupId])
+  @@index([userId])
+  @@map("group_members")
+}
+
+// 경험치
+model Experience {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  xpAmount    Int
+  source      String
+  description String?
+  earnedAt    DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, earnedAt(sort: Desc)])
+  @@map("experience")
+}
+
+// 배지
+model Badge {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  badgeType String
+  earnedAt  DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, badgeType])
+  @@index([userId])
+  @@map("badges")
+}
+
+// 댓글 (관계 제거, 애플리케이션 레벨에서 처리)
+model Comment {
+  id         Int      @id @default(autoincrement())
+  targetType String
+  targetId   Int
+  userId     Int
+  content    String   @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([targetType, targetId])
+  @@index([userId])
+  @@index([createdAt(sort: Desc)])
+  @@map("comments")
+}
+
+// 좋아요 (관계 제거, 애플리케이션 레벨에서 처리)
+model Like {
+  id         Int      @id @default(autoincrement())
+  targetType String
+  targetId   Int
+  userId     Int
+  createdAt  DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([targetType, targetId, userId])
+  @@index([targetType, targetId])
+  @@index([userId])
+  @@map("likes")
+}
+
+// 알림
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  type      String
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  data      Json?
+  createdAt DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, isRead])
+  @@index([createdAt(sort: Desc)])
+  @@map("notifications")
+}
